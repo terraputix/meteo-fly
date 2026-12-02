@@ -96,6 +96,7 @@
 ### Charting
 
 - Wind Chart, Skew-T, and comparison table arrows show the direction the air travels. Direction labels such as SSW report where the wind comes from.
+- In Terrain-aware mode, Skew-T resolves the selected model’s land cell before requesting the undownscaled forecast (`elevation=nan`) at that cell. The 2 m markers, model-ground line, and below-ground fade use the selected hour’s surface pressure, falling back to pressure estimated from model elevation. The LCL starts at model elevation. The cached location metadata supplies the separate site DEM reference.
 - Map compass tips point outward at the wind's source bearing on the rim.
 
 - UI container: `src/lib/components/ChartContainer.svelte`

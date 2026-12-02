@@ -73,12 +73,13 @@ export interface SkewTWeatherData {
     windDirectionProfile: VerticalProfile;
     cloudCoverProfile: VerticalProfile;
     geopotentialHeightProfile: VerticalProfile;
+    surface_pressure: Float32Array;
     temperature_2m: Float32Array;
     dewpoint_2m: Float32Array;
   };
-  elevation: number;
+  elevation?: number;
   selectedGridCell: Location;
-  modelGridElevation?: number;
+  modelGridElevation: number;
   timezone: string;
 }
 

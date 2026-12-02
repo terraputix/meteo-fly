@@ -3,25 +3,31 @@ import type { Location } from '#lib/api/types.js';
 
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 
-const timezones = new Map<string, Promise<string>>();
+interface LocationMetadata {
+  timezone: string;
+  elevation?: number;
+}
 
-export async function resolveLocationTimezone(location: Location, signal?: AbortSignal): Promise<string> {
+const metadataByLocation = new Map<string, Promise<LocationMetadata>>();
+
+export async function resolveLocationMetadata(location: Location, signal?: AbortSignal): Promise<LocationMetadata> {
   signal?.throwIfAborted();
   const key = `${location.latitude},${location.longitude}`;
-  let lookup = timezones.get(key);
+  let lookup = metadataByLocation.get(key);
   if (!lookup) {
     lookup = fetchWeatherApi(FORECAST_URL, { ...location, timezone: 'auto' })
       .then((responses) => {
         const timezone = responses[0]?.timezone();
         if (!timezone) throw new Error('Open-Meteo response is missing the location timezone');
         new Intl.DateTimeFormat('en', { timeZone: timezone });
-        return timezone;
+        const elevation = responses[0].elevation();
+        return { timezone, elevation: Number.isFinite(elevation) ? elevation : undefined };
       })
       .catch((error: unknown) => {
-        timezones.delete(key);
+        metadataByLocation.delete(key);
         throw error;
       });
-    timezones.set(key, lookup);
+    metadataByLocation.set(key, lookup);
   }
   if (!signal) return lookup;
 

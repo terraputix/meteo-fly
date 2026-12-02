@@ -1,5 +1,5 @@
 import { METRIC_UNITS, temperature, formatAltitude, type UnitPreferences } from '#lib/utils/units.js';
-import { CHART_COLORS as colors } from '#lib/charts/chartColors.js';
+import { BELOW_GROUND_OPACITY, CHART_COLORS as colors } from '#lib/charts/chartColors.js';
 import {
   windColorScale,
   windMarkerStrokeWidth,
@@ -356,7 +356,8 @@ export function renderWindChart(
       ctx.rotate(windRotation(wind.direction));
       const color = windColorScale(wind.speed);
       const strokeWidth = windMarkerStrokeWidth(wind.speed);
-      ctx.globalAlpha = (wind.source === 'interpolated' ? 0.65 : 1) * (wind.pressure > cutoffPressure ? 0.2 : 1);
+      ctx.globalAlpha =
+        (wind.source === 'interpolated' ? 0.65 : 1) * (wind.pressure > cutoffPressure ? BELOW_GROUND_OPACITY : 1);
       ctx.beginPath();
       if (wind.speed < CALM_WIND_THRESHOLD) {
         ctx.arc(0, 0, CALM_WIND_RADIUS, 0, Math.PI * 2);

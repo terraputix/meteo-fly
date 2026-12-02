@@ -12,7 +12,7 @@ import {
 } from '#lib/api/api.js';
 import type { WindComparisonLevel } from '#lib/api/forecastFields.js';
 import { MODEL_FORECAST_DAYS } from '#lib/api/models.js';
-import { resolveLocationTimezone } from '#lib/api/timezone.js';
+import { resolveLocationMetadata } from '#lib/api/timezone.js';
 import { describeForecastFailure, type ForecastFailure } from '#lib/api/forecastFailure.js';
 import type { SkewTWeatherData, WindChartData } from '#lib/api/types.js';
 import { createLatestRequest, type RequestHandle } from '#lib/services/latestRequest.js';
@@ -79,7 +79,7 @@ export function createForecastRequest(
     let errorMessage = 'Could not determine the forecast location’s time zone.';
 
     try {
-      const zone = await resolveLocationTimezone(location, signal);
+      const { timezone: zone, elevation } = await resolveLocationMetadata(location, signal);
       if (!latest.isCurrent(handle)) return;
       resolvedTimezone = { key, value: zone };
       if (selectedDay > maxDays) return;
@@ -129,8 +129,9 @@ export function createForecastRequest(
           offset
         );
         if (!latest.isCurrent(handle)) return;
-        data = { view: 'skewt', weather };
+        data = { view: 'skewt', weather: { ...weather, elevation } };
         resolveHour(selectedDay, weather.hourly.time);
+        return;
       }
 
       loading = false;
@@ -143,8 +144,7 @@ export function createForecastRequest(
         signal
       ).catch(() => undefined);
       if (latest.isCurrent(handle) && modelGridElevation !== undefined) {
-        if (forecast.view === 'wind') data = { view: 'wind', weather: { ...forecast.weather, modelGridElevation } };
-        else data = { view: 'skewt', weather: { ...forecast.weather, modelGridElevation } };
+        data = { view: 'wind', weather: { ...forecast.weather, modelGridElevation } };
       }
     } catch (cause) {
       if (!latest.isCurrent(handle)) return;

@@ -10,7 +10,7 @@
     type PlotLayout,
   } from '#lib/charts/skewTRenderer.js';
   import { getSkewTChartSize, SKEWT_MIN_HEIGHT } from '#lib/charts/chartSizing.js';
-  import { CHART_COLORS } from '#lib/charts/chartColors.js';
+  import { BELOW_GROUND_OPACITY, CHART_COLORS } from '#lib/charts/chartColors.js';
   import { MAX_ALTITUDE_OPTIONS, type MaxAltitude, type SkewTData } from '#lib/meteo/types.js';
   import type { WeatherModel } from '#lib/api/types.js';
   import { getTopPressureForModel } from '#lib/meteo/pressureLevels.js';
@@ -51,6 +51,7 @@
   const legendItems = [
     { label: 'Temperature', color: CHART_COLORS.temperature, dash: false },
     { label: 'Dewpoint', color: CHART_COLORS.dewpoint, dash: false },
+    { label: 'Below model ground', color: CHART_COLORS.temperature, opacity: BELOW_GROUND_OPACITY, dash: false },
     { label: 'Dry adiabat', color: CHART_COLORS.dryAdiabat, dash: true, opacity: 0.7 },
     { label: 'Moist adiabat', color: CHART_COLORS.moistAdiabat, dash: true, opacity: 0.6 },
     { label: 'Isohume', color: CHART_COLORS.isohume, dash: true, opacity: 0.65 },
@@ -113,7 +114,7 @@
     overlayCtx.save();
     overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     overlayCtx.clearRect(0, 0, width, totalHeight);
-    renderHoverOverlay(overlayCtx, lastLayout, currentTrace, result, width, skewTData.elevation, $units);
+    renderHoverOverlay(overlayCtx, lastLayout, currentTrace, result, width, $units);
     overlayCtx.restore();
   }
 
@@ -192,6 +193,13 @@
   </div>
 
   <div class="skewt-legend">
+    <span class="legend-item">
+      <svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true">
+        <circle cx="5" cy="6" r="3" fill={CHART_COLORS.temperature} />
+        <circle cx="15" cy="6" r="3" fill={CHART_COLORS.dewpoint} />
+      </svg>
+      <span class="legend-label">2 m above model ground</span>
+    </span>
     {#each legendItems as item (item.label)}
       <span class="legend-item">
         <svg width="24" height="12" viewBox="0 0 24 12">

@@ -35,14 +35,15 @@ export interface SkewTTrace {
   time: Date;
   levels: SkewTLevelData[];
   lcl: number;
+  surfacePressure: number;
   surfaceTemp: number;
   surfaceDewpoint: number;
 }
 
 export interface SkewTData {
   traces: SkewTTrace[];
-  elevation: number;
-  modelGridElevation?: number;
+  elevation?: number;
+  modelGridElevation: number;
   timezone: string;
   pressureLevels: number[];
 }

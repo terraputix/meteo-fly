@@ -178,6 +178,25 @@ describe('API Configuration', () => {
     }
   });
 
+  it('requests the native Skew-T at the terrain-aware cell selected for the model', async () => {
+    const site = { latitude: 46.81, longitude: 8.19 };
+    const cell = { latitude: 46.8, longitude: 8.2 };
+    const signal = new AbortController().signal;
+    vi.mocked(fetchWeatherApi)
+      .mockResolvedValueOnce([createResponse({})])
+      .mockResolvedValueOnce([createResponse({ hourly: createHourlySection([], {}) })]);
+
+    const sounding = await fetchSkewTData(site, 'icon_d2', new Date('2026-07-16T12:00Z'), 'UTC', 4000, 'land', signal);
+
+    const calls = vi.mocked(fetchWeatherApi).mock.calls;
+    expect(calls.map((call) => call[1])).toEqual([
+      { ...site, models: 'icon_d2', cell_selection: 'land' },
+      expect.objectContaining({ ...cell, models: 'icon_d2', cell_selection: 'nearest', elevation: 'nan' }),
+    ]);
+    expect(calls.map((call) => call[5]?.signal)).toEqual([signal, signal]);
+    expect(sounding.selectedGridCell).toEqual(cell);
+  });
+
   describe.each(['wind', 'skewt'] as const)('%s local-day boundaries', (view) => {
     it.each([
       ['2026-10-25', '2026-10-24T22:00', '2026-10-25T22:00', 25],
@@ -216,8 +235,11 @@ describe('API Configuration', () => {
       const params = vi.mocked(fetchWeatherApi).mock.calls[0]?.[1];
       if (view === 'skewt') {
         expect(params).not.toHaveProperty('daily');
+        expect(params).toHaveProperty('elevation', 'nan');
+        expect(params?.hourly).toContain('surface_pressure');
       } else {
         expect(params).toHaveProperty('daily', ['sunrise', 'sunset']);
+        expect(params).not.toHaveProperty('elevation');
       }
       expect(vi.mocked(fetchWeatherApi).mock.calls[0]?.[1]).toMatchObject({
         timezone: 'GMT',
@@ -553,6 +575,7 @@ describe('API Configuration', () => {
           createResponse({
             daily: null,
             hourly: createHourlySection(names, {
+              surface_pressure: [935.5, 936],
               temperature_1000hPa: [18, 19, 20],
               dew_point_1000hPa: null,
             }),
@@ -561,6 +584,9 @@ describe('API Configuration', () => {
       });
 
       const result = await fetchSkewTData(location, 'icon_d2', start, 'UTC');
+      expect(result.modelGridElevation).toBe(500);
+      expect(result.elevation).toBeUndefined();
+      expect(result.hourly.surface_pressure).toEqual(new Float32Array([935.5, 936, ...Array(22).fill(NaN)]));
 
       expect(result.selectedGridCell).toEqual({ latitude: 46.8, longitude: 8.2 });
       expect(result.hourly.temperatureProfile._1000hPa).toEqual(new Float32Array([18, 19, 20, ...Array(21).fill(NaN)]));
