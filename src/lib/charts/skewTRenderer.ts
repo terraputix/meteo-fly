@@ -1,5 +1,5 @@
 import { METRIC_UNITS, temperature, windSpeed, formatAltitude, type UnitPreferences } from '#lib/utils/units.js';
-import { metersToHPa } from '#lib/meteo/pressureLevels.js';
+import { metersToHPaExact } from '#lib/meteo/pressureLevels.js';
 import {
   RD,
   CP,
@@ -8,7 +8,7 @@ import {
   moistAdiabaticLapseRate,
   saturationVaporPressure,
 } from '#lib/meteo/thermo.js';
-import { CHART_COLORS } from '#lib/charts/chartColors.js';
+import { BELOW_GROUND_OPACITY, CHART_COLORS } from '#lib/charts/chartColors.js';
 import { windColorScale, strokeWidthScale } from '#lib/charts/scales.js';
 import { windRotation } from '#lib/charts/windChartLayout.js';
 import { type SkewTData, type SkewTLevelData, type SkewTTrace } from '#lib/meteo/types.js';
@@ -111,7 +111,9 @@ function computeTempRange(
 ): { tempMin: number; tempMax: number } {
   let lo = Infinity;
   let hi = -Infinity;
-  for (const level of trace.levels) {
+  const surface = { pressure: trace.surfacePressure, temperature: trace.surfaceTemp, dewpoint: trace.surfaceDewpoint };
+  for (const level of [...trace.levels, surface]) {
+    if (!(level.pressure >= minP && level.pressure <= maxP)) continue;
     const yn = yNorm(level.pressure, minP, maxP);
     if (isFinite(level.temperature)) {
       const skewed = level.temperature + SKEW_OFFSET * (1 - yn);
@@ -139,6 +141,7 @@ function computeTempRange(
 function buildLayout(
   trace: SkewTTrace,
   pressureLevels: number[],
+  demPressure: number,
   plotLeft: number,
   plotTop: number,
   plotWidth: number,
@@ -146,7 +149,7 @@ function buildLayout(
 ): PlotLayout | null {
   pressureLevels.sort((a, b) => b - a);
   const minP = Math.min(...pressureLevels);
-  const maxP = Math.max(...pressureLevels);
+  const maxP = Math.max(...pressureLevels, ...[trace.surfacePressure, demPressure].filter(Number.isFinite));
   const pressureSamples = buildPressureSamples(minP, maxP, PRESSURE_SAMPLE_COUNT);
 
   const levelByPressure = new Map<number, SkewTLevelData>();
@@ -429,16 +432,15 @@ function drawTraces(ctx: CanvasRenderingContext2D, trace: SkewTTrace, layout: Pl
 
 // ─── Annotations ───────────────────────────────────────────────────────────────
 
-function drawAnnotations(
+function drawLcl(
   ctx: CanvasRenderingContext2D,
   trace: SkewTTrace,
   layout: PlotLayout,
-  elevation: number,
+  lclPressure: number,
   units: UnitPreferences
 ) {
+  if (!(lclPressure >= layout.minP && lclPressure <= layout.maxP)) return;
   const { plotLeft, plotWidth } = layout;
-
-  const lclPressure = metersToHPa(trace.lcl);
   const lclY = pressureToCanvasY(layout, lclPressure);
   drawLine(
     ctx,
@@ -452,18 +454,22 @@ function drawAnnotations(
   );
   drawText(
     ctx,
-    `LCL (${formatAltitude(trace.lcl, units)})`,
+    `LCL ${formatAltitude(trace.lcl, units)}`,
     plotLeft + plotWidth - 4,
     lclY - 4,
     CHART_COLORS.lcl,
     'right',
     'bottom'
   );
+}
 
-  // Surface temperature & dewpoint markers at elevation line
-  const elevPressure = metersToHPa(elevation);
+function drawAnnotations(ctx: CanvasRenderingContext2D, trace: SkewTTrace, layout: PlotLayout, units: UnitPreferences) {
+  const { plotLeft, plotWidth } = layout;
+  const elevPressure = trace.surfacePressure;
   if (elevPressure >= layout.minP && elevPressure <= layout.maxP) {
     const elevY = pressureToCanvasY(layout, elevPressure);
+    const labelAbove = elevY + 20 > layout.plotTop + layout.plotHeight;
+    const labelY = elevY + (labelAbove ? -6 : 6);
     const [stX] = tempPressureToCanvas(layout, trace.surfaceTemp, elevPressure);
     const [sdX] = tempPressureToCanvas(layout, trace.surfaceDewpoint, elevPressure);
 
@@ -476,10 +482,10 @@ function drawAnnotations(
       ctx,
       `${temperature(trace.surfaceTemp, units).toFixed(1)}${units.temperature}`,
       stX + 6,
-      elevY + 8,
+      labelY,
       CHART_COLORS.temperature,
-      'center',
-      'top',
+      'left',
+      labelAbove ? 'bottom' : 'top',
       '10px sans-serif'
     );
 
@@ -490,11 +496,11 @@ function drawAnnotations(
     drawText(
       ctx,
       `${temperature(trace.surfaceDewpoint, units).toFixed(1)}${units.temperature}`,
-      sdX + 6,
-      elevY + 8,
+      sdX - 6,
+      labelY,
       CHART_COLORS.dewpoint,
-      'center',
-      'top',
+      'right',
+      labelAbove ? 'bottom' : 'top',
       '10px sans-serif'
     );
     ctx.restore();
@@ -511,7 +517,7 @@ function drawAnnotations(
     ctx.lineWidth = strokeWidthScale(level.windSpeed);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.globalAlpha = level.isInterpolated ? 0.4 : 1;
+    ctx.globalAlpha = (level.isInterpolated ? 0.4 : 1) * (level.pressure > elevPressure ? BELOW_GROUND_OPACITY : 1);
     ctx.beginPath();
     ctx.moveTo(0, 7);
     ctx.lineTo(0, -7);
@@ -527,14 +533,14 @@ function drawAnnotations(
 
 // ─── Cloud cover ───────────────────────────────────────────────────────────────
 
-function drawCloudCover(ctx: CanvasRenderingContext2D, trace: SkewTTrace, layout: PlotLayout) {
-  const { plotLeft, plotTop, plotWidth, plotHeight } = layout;
+function drawCloudCover(ctx: CanvasRenderingContext2D, trace: SkewTTrace, layout: PlotLayout, visibleHeight: number) {
+  const { plotLeft, plotTop, plotWidth } = layout;
   const stripX = plotLeft + plotWidth - 18;
   const stripWidth = 16;
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(plotLeft, plotTop, plotWidth, plotHeight);
+  ctx.rect(plotLeft, plotTop, plotWidth, visibleHeight);
   ctx.clip();
 
   for (let i = 0; i < trace.levels.length - 1; i++) {
@@ -559,22 +565,22 @@ function drawCloudCover(ctx: CanvasRenderingContext2D, trace: SkewTTrace, layout
 
 function drawElevationLine(
   ctx: CanvasRenderingContext2D,
-  elevation: number,
+  data: SkewTData,
   layout: PlotLayout,
-  modelGridElevation: number | undefined,
+  surfacePressure: number,
+  demPressure: number,
   units: UnitPreferences
 ) {
   const { plotLeft, plotWidth, minP, maxP } = layout;
 
   const drawOneLine = (
-    elev: number,
+    p: number,
     color: string,
     label: string,
     position: 'left' | 'right',
     align: 'top' | 'bottom'
   ) => {
-    const p = metersToHPa(elev);
-    if (p < minP || p > maxP) return;
+    if (!(p >= minP && p <= maxP)) return;
     const y = pressureToCanvasY(layout, p);
 
     drawLine(
@@ -592,22 +598,24 @@ function drawElevationLine(
     drawText(ctx, label, position === 'left' ? plotLeft + 4 : plotLeft + plotWidth - 4, y + dy, color, position, align);
   };
 
-  const gridBelow = modelGridElevation != null && modelGridElevation > elevation;
+  const { elevation, modelGridElevation } = data;
+  const gridBelow = surfacePressure < demPressure;
 
-  if (modelGridElevation != null) {
+  if (Number.isFinite(surfacePressure)) {
     drawOneLine(
-      modelGridElevation,
+      surfacePressure,
       CHART_COLORS.modelGridElevation,
-      `Model Grid Elev. ${formatAltitude(modelGridElevation, units)}`,
+      Number.isFinite(modelGridElevation) ? `Model grid ${formatAltitude(modelGridElevation, units)}` : 'Model surface',
       'left',
       gridBelow ? 'bottom' : 'top'
     );
   }
 
+  if (elevation == null) return;
   drawOneLine(
-    elevation,
+    demPressure,
     CHART_COLORS.elevation,
-    `DEM Elev. ${formatAltitude(elevation, units)}`,
+    `DEM ${formatAltitude(elevation, units)}`,
     'right',
     gridBelow ? 'top' : 'bottom'
   );
@@ -640,7 +648,6 @@ export function renderHoverOverlay(
   trace: SkewTTrace,
   hitResult: HitTestResult,
   canvasWidth: number,
-  elevation: number,
   units: UnitPreferences = METRIC_UNITS
 ): void {
   const { plotLeft, plotTop, plotWidth, plotHeight } = layout;
@@ -745,7 +752,7 @@ export function renderHoverOverlay(
     drawText(ctx, label, boxX + boxW / 2, boxY + boxH / 2, '#333', 'center', 'middle', 'bold 11px sans-serif');
   }
 
-  const elevP = metersToHPa(elevation);
+  const elevP = trace.surfacePressure;
   const elevY = pressureToCanvasY(layout, elevP);
 
   // Collect x-axis labels to draw after clip restore
@@ -951,18 +958,37 @@ export function renderSkewT(
   const trace = skewTData.traces[selectedTraceIndex] ?? skewTData.traces[0];
   if (!trace) return null;
 
-  const layout = buildLayout(trace, skewTData.pressureLevels, plotLeft, plotTop, plotWidth, plotHeight);
+  const scale = trace.surfacePressure / metersToHPaExact(skewTData.modelGridElevation);
+  const demPressure = metersToHPaExact(skewTData.elevation ?? NaN) * (Number.isFinite(scale) ? scale : 1);
+  const layout = buildLayout(trace, skewTData.pressureLevels, demPressure, plotLeft, plotTop, plotWidth, plotHeight);
   if (!layout) return null;
+  const bottom = plotTop + plotHeight;
+  const groundY = Number.isFinite(trace.surfacePressure) ? pressureToCanvasY(layout, trace.surfacePressure) : bottom;
+  const cutoff = Math.max(plotTop, Math.min(bottom, groundY));
 
   drawGrid(ctx, layout);
-  drawCloudCover(ctx, trace, layout);
-  drawElevationLine(ctx, skewTData.elevation, layout, skewTData.modelGridElevation, units);
+  drawCloudCover(ctx, trace, layout, cutoff - plotTop);
+  drawElevationLine(ctx, skewTData, layout, trace.surfacePressure, demPressure, units);
   drawAxis(ctx, layout, units);
-  drawTraces(ctx, trace, layout);
-  drawAnnotations(ctx, trace, layout, skewTData.elevation, units);
+  for (const [top, end, opacity] of [
+    [plotTop, cutoff, 1],
+    [cutoff, bottom, BELOW_GROUND_OPACITY],
+  ]) {
+    if (end <= top) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plotLeft, top, plotWidth, end - top);
+    ctx.clip();
+    ctx.globalAlpha = opacity;
+    drawTraces(ctx, trace, layout);
+    ctx.restore();
+  }
+  drawLcl(ctx, trace, layout, metersToHPaExact(trace.lcl) * scale, units);
+  drawAnnotations(ctx, trace, layout, units);
 
+  const profileBottom = pressureToCanvasY(layout, Math.max(...layout.pressureLevels));
   const hitTest: HitTestFn = (cx, cy) => {
-    if (cx < plotLeft || cx > plotLeft + plotWidth || cy < plotTop || cy > plotTop + plotHeight) return null;
+    if (cx < plotLeft || cx > plotLeft + plotWidth || cy < plotTop || cy > profileBottom) return null;
 
     const yn = canvasToYNorm(cy, plotTop, plotHeight);
     const pressure = yNormToPressure(yn, layout.minP, layout.maxP);

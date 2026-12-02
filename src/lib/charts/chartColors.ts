@@ -1,5 +1,6 @@
 const CLOUD_RGB = [100, 120, 145] as const;
 
+export const BELOW_GROUND_OPACITY = 0.2;
 export const WIND_CLOUD_EDGE_ALPHA = 13;
 export const WIND_CLOUD_BANDS = [
   { minimum: 5, alpha: 51 },

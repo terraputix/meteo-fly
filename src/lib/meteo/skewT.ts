@@ -1,6 +1,11 @@
 import type { SkewTWeatherData, WeatherModel } from '#lib/api/types.js';
 import { getAtLevel, type VerticalProfile } from '#lib/api/types.js';
-import { getAllTaggedLevelsForModel, getNativeLevelsForFetch, type TaggedPressureLevel } from './pressureLevels';
+import {
+  getAllTaggedLevelsForModel,
+  getNativeLevelsForFetch,
+  metersToHPaExact,
+  type TaggedPressureLevel,
+} from '#lib/meteo/pressureLevels.js';
 import { calculateLcl } from './lcl';
 import { interpolateWind } from './wind';
 import type { MaxAltitude, SkewTLevelData, SkewTTrace, SkewTData, PressureLevel } from './types';
@@ -174,7 +179,7 @@ export function buildSkewTData(
   weatherData: SkewTWeatherData,
   model: WeatherModel,
   maxAltitude: MaxAltitude,
-  modelGridElevation?: number
+  modelGridElevation = weatherData.modelGridElevation
 ): SkewTData {
   const traces: SkewTTrace[] = [];
   const nativeLevels = getNativeLevelsForFetch(model, maxAltitude);
@@ -183,11 +188,12 @@ export function buildSkewTData(
   weatherData.hourly.time.forEach((time, i) => {
     const surfaceTemp = weatherData.hourly.temperature_2m?.[i] ?? NaN;
     const surfaceDewpoint = weatherData.hourly.dewpoint_2m?.[i] ?? NaN;
-    const lclValue = calculateLcl(surfaceTemp, surfaceDewpoint);
-    const lclHeight = lclValue + weatherData.elevation;
+    const pressure = weatherData.hourly.surface_pressure[i];
+    const surfacePressure = Number.isFinite(pressure) && pressure > 0 ? pressure : metersToHPaExact(modelGridElevation);
+    const lclHeight = calculateLcl(surfaceTemp, surfaceDewpoint) + modelGridElevation;
 
     const levels = buildLevelDataAtHour({ weatherData, hourIndex: i, levels: allLevels, nativeLevels });
-    traces.push({ time, levels, lcl: lclHeight, surfaceTemp, surfaceDewpoint });
+    traces.push({ time, levels, lcl: lclHeight, surfacePressure, surfaceTemp, surfaceDewpoint });
   });
 
   return {

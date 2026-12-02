@@ -334,25 +334,36 @@ export async function fetchSkewTData(
   signal?: AbortSignal,
   dayOffset: number = 0
 ): Promise<SkewTWeatherData> {
+  let soundingLocation = location;
+  if (cellSelection === 'land') {
+    const cell = await fetchResponse(
+      { ...location, models: model, cell_selection: 'land' },
+      'Skew-T grid cell',
+      signal
+    );
+    soundingLocation = { latitude: cell.latitude(), longitude: cell.longitude() };
+  }
   const variables = getSkewTVariablesForModel(model, maxAltitude);
-  const hourlyParams = [...variables.flatMap((v) => v.apiNames), 'temperature_2m', 'dew_point_2m'];
+  const hourlyParams = [...variables.flatMap((v) => v.apiNames), 'temperature_2m', 'dew_point_2m', 'surface_pressure'];
   const params = createQueryParams(
-    location,
+    soundingLocation,
     { hourly: hourlyParams },
     model,
-    cellSelection,
+    'nearest',
     referenceDate,
     1,
     timezone,
     dayOffset
   );
-  const response = await fetchResponse(params, 'Skew-T', signal);
-  const elevation = response.elevation();
+  const response = await fetchResponse({ ...params, elevation: 'nan' }, 'Skew-T', signal);
+  const modelGridElevation = response.elevation();
   const hourly = getHourlySection(response, 'Skew-T');
   const times = createHourlyTimes(hourly, 'Skew-T');
 
   const result: SkewTWeatherData['hourly'] = {
     time: times,
+    surface_pressure:
+      getHourlyValues(hourlyParams, hourly, 'surface_pressure', times.length) ?? createMissingValues(times.length),
     temperatureProfile: {},
     dewpointProfile: {},
     windSpeedProfile: {},
@@ -385,7 +396,7 @@ export async function fetchSkewTData(
 
   return {
     hourly: result,
-    elevation,
+    modelGridElevation,
     selectedGridCell: { latitude: response.latitude(), longitude: response.longitude() },
     timezone,
   };

@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { renderSkewT } from '#lib/charts/skewTRenderer.js';
 import type { SkewTWeatherData } from '#lib/api/types.js';
-import { buildSkewTData } from './skewT';
+import { buildSkewTData } from '#lib/meteo/skewT.js';
+import { metersToHPaExact } from '#lib/meteo/pressureLevels.js';
 import type { SkewTTrace, SkewTLevelData } from './types';
 
 function createMockSkewTData(): SkewTWeatherData {
@@ -12,6 +14,7 @@ function createMockSkewTData(): SkewTWeatherData {
     selectedGridCell: { latitude: 46.8, longitude: 8.2 },
     hourly: {
       time: times,
+      surface_pressure: new Float32Array([947.5, 948, NaN]),
       temperature_2m: temps2m,
       dewpoint_2m: dewpoints2m,
       temperatureProfile: {
@@ -67,6 +70,7 @@ function createMockSkewTData(): SkewTWeatherData {
       geopotentialHeightProfile: {},
     },
     elevation: 500,
+    modelGridElevation: 550,
     timezone: 'UTC',
   };
 }
@@ -81,20 +85,38 @@ describe('Skew-T data building', () => {
     expect(result.timezone).toBe('UTC');
   });
 
-  it('includes modelGridElevation when provided', () => {
-    const weatherData = createMockSkewTData();
-    const result = buildSkewTData(weatherData, 'icon_d2', 4000, 480);
+  it.each([995, 1020])('shows the DEM and limits hover to sampled levels at %i hPa', (pressure) => {
+    const weather = createMockSkewTData();
+    weather.elevation = 200;
+    weather.hourly.surface_pressure[0] = pressure;
+    const data = buildSkewTData(weather, 'icon_d2', 4000, 300);
+    const fillText = vi.fn();
+    const noop = () => {};
+    const ctx = new Proxy({ fillText }, { get: (target, key) => Reflect.get(target, key) ?? noop });
+    const { layout, hitTest } = renderSkewT(ctx as unknown as CanvasRenderingContext2D, data, 0, 600, 400)!;
 
-    expect(result.modelGridElevation).toBe(480);
+    expect(layout.maxP).toBeCloseTo((pressure * metersToHPaExact(200)) / metersToHPaExact(300));
+    expect(fillText.mock.calls.map(([label]) => label)).toContain('DEM 200 m');
+    const profileBottom =
+      layout.plotTop + (layout.plotHeight * Math.log(1000 / layout.minP)) / Math.log(layout.maxP / layout.minP);
+    expect(hitTest(layout.plotLeft, profileBottom - 1)).not.toBeNull();
+    expect(hitTest(layout.plotLeft, profileBottom + 1)).toBeNull();
   });
 
-  it('uses modelGridElevation for LCL calculation', () => {
+  it('uses the hourly surface pressure with model elevation as a fallback', () => {
     const weatherData = createMockSkewTData();
-    const result = buildSkewTData(weatherData, 'icon_d2', 4000, 550);
+    const result = buildSkewTData(weatherData, 'icon_d2', 4000);
 
-    // LCL is calculated as lclValue + groundElevation
-    // For first trace: surfaceTemp=20, surfaceDewpoint=15 → approx 750m LCL AGL
-    expect(result.traces[0].lcl).toBe(1125); // at least ground elevation
+    expect(result.traces.map((trace) => trace.surfacePressure)).toEqual([947.5, 948, metersToHPaExact(550)]);
+  });
+
+  it('bases the LCL on model elevation independently of the site DEM', () => {
+    const weatherData = createMockSkewTData();
+    const result = buildSkewTData(weatherData, 'icon_d2', 4000);
+
+    expect(result.modelGridElevation).toBe(550);
+    expect(result.elevation).toBe(500);
+    expect(result.traces[0].lcl).toBe(550 + 125 * (20 - 15));
   });
 
   it('returns correct number of levels per trace (native + interpolated)', () => {
